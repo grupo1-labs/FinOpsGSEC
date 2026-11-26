@@ -1,0 +1,35 @@
+# API keys / consumers / roles (BACKEND_CONTEXT §3.2/§3.3)
+# The bearer token is the key below: a public demo token. Set the entry's key_env variable
+# (in the environment or backend/.env) to replace it with a secret of your own.
+api_keys:
+  finops_key_marketing:
+    api_key_id: key_marketing
+    key_env: FINOPS_KEY_MARKETING
+    consumer: equipo-marketing
+    role: consumer
+    can_select_model: false
+  finops_key_producto:
+    api_key_id: key_producto
+    key_env: FINOPS_KEY_PRODUCTO
+    consumer: equipo-producto
+    role: consumer
+    can_select_model: false
+  finops_key_atencion:
+    api_key_id: key_atencion
+    key_env: FINOPS_KEY_ATENCION
+    consumer: equipo-atencion-cliente
+    role: consumer
+    can_select_model: false
+  finops_key_admin:
+    api_key_id: key_admin
+    key_env: FINOPS_KEY_ADMIN
+    consumer: admin
+    role: admin
+    can_select_model: true
+
+# Consumer scores used by complexity formula (§8.6) and as a general signal (§3.3)
+consumer_scores:
+  equipo-atencion-cliente: 0.10
+  equipo-marketing: 0.30
+  equipo-producto: 0.60
+  admin: 0.30

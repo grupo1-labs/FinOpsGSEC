@@ -1,0 +1,118 @@
+# Backend: lint, the pytest suite on Postgres with pgvector, then the migrations, the seed and
+# scripts/verify.sh against the proxy with MOCK_PROVIDERS. Console: types, unit tests and build.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: finops
+          POSTGRES_PASSWORD: finops
+          POSTGRES_DB: finops
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U finops -d finops"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+asyncpg://finops:finops@localhost:5432/finops
+      TEST_DATABASE_URL: postgresql+asyncpg://finops:finops@localhost:5432/finops_test
+      PGPASSWORD: finops
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      # The semantic cache's embedding model (about 220 MB), downloaded once.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/fastembed
+          key: fastembed-paraphrase-multilingual-MiniLM-L12-v2
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Create the test database
+        run: psql -h localhost -U finops -d finops -f scripts/init_test_db.sql
+
+      - name: Tests
+        run: uv run pytest -q
+
+      - name: Migrations and seed
+        run: |
+          uv run alembic upgrade head
+          uv run python -m app.seed
+
+      - name: Acceptance script against the proxy (mock providers)
+        # The venv's uvicorn, not `uv run`: a proxy left running under `uv run` holds the uv cache lock, and the
+        # cache cleanup of setup-uv at the end of the job times out on it.
+        run: |
+          MOCK_PROVIDERS=true .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/backend.log" 2>&1 &
+          proxy=$!
+          trap 'kill "$proxy"' EXIT
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8000/health >/dev/null && break; sleep 2; done
+          bash ../scripts/verify.sh
+
+      - name: Proxy log
+        if: failure()
+        run: cat "$RUNNER_TEMP/backend.log" || true
+
+  frontend:
+    name: Console
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Types
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build

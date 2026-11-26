@@ -1,0 +1,21 @@
+# AI FinOps Proxy — root infrastructure composition.
+#
+# Single entry point to bring up the infrastructure with Docker only. It
+# `include`s backend/docker-compose.yml instead of duplicating services, so
+# there is one source of truth and no port conflicts:
+#
+#   - backend/docker-compose.yml  -> Postgres 16 + pgvector (container
+#                                    "finops-postgres", :5432, auto-creates the
+#                                    finops + finops_test DBs)
+#
+# The root demo targets start the backend outside Docker, so only `db` is
+# required here. The AI providers (OpenRouter, Fireworks, TabbyAPI) are
+# OpenAI-compatible endpoints configured in backend/config/providers.yaml.
+#
+# Usage:
+#   docker compose up -d db                                   # Postgres only (enough for the mock demo)
+#   docker compose down                                       # stop everything
+#
+# Requires Docker Compose v2.20+ for `include`.
+include:
+  - backend/docker-compose.yml
